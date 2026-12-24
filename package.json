@@ -24,7 +24,8 @@
     "format": "biome format --write .",
     "check": "biome check .",
     "typecheck": "tsc --noEmit && tsc --noEmit -p scripts/tsconfig.json",
-    "prepublishOnly": "npm run build"
+    "prepublishOnly": "npm run build",
+    "build:importer": "tsup --config scripts/tsup.config.ts"
   },
   "keywords": [
     "raison",
