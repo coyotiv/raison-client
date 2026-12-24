@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["src/**", "__tests__/**"]
+    "includes": ["src/**", "bin/**", "importers/**", "__tests__/**"]
   },
   "formatter": {
     "enabled": true,
