@@ -17,6 +17,8 @@
   ],
   "scripts": {
     "build": "tsup src/index.ts --format cjs,esm --dts",
+    "build:importers": "pnpm build:importer:promptlayer",
+    "build:importer:promptlayer": "tsup --config importers/promptlayer/tsup.config.ts",
     "typecheck": "tsc --noEmit",
     "check": "biome check .",
     "dev": "tsup src/index.ts --format cjs,esm --dts --watch",
