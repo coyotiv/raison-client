@@ -1,4 +1,5 @@
 import { strToU8, zipSync } from 'fflate'
+import Handlebars from 'handlebars'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   type Agent,
@@ -144,10 +145,58 @@ describe('PromptLayer templates', () => {
   it('converts plain Jinja variables', () =>
     expect(convert('Hi {{ user.name }}', 'jinja2').text).toBe('Hi {{user.name}}'))
   it.each([
-    '{% if a %}b{% endif %}',
+    ['{% if a %}yes{% elif b %}maybe{% else %}no{% endif %}', { b: true }, 'maybe'],
+    ['{% if a %}yes{% elif not b %}not b{% else %}no{% endif %}', {}, 'not b'],
+    ['{% if not a %}no a{% else %}a{% endif %}', {}, 'no a'],
+    ['{% if log %}{{ log }}{% endif %}', { log: 'x' }, 'x'],
+    [
+      '{% for item in items %}{{ item.name }} at {{ company }}. {% endfor %}',
+      { company: 'Acme', items: [{ name: 'a' }, { name: 'b' }] },
+      'a at Acme. b at Acme. ',
+    ],
+    ['{% for item in items %}{{ item }}{% else %}none{% endfor %}', { items: [] }, 'none'],
+    [
+      '{% for group in groups %}{% for item in group.items %}{{ group.name }}{{ item }}{% if flag %}!{% endif %}{% endfor %}{% endfor %}',
+      { flag: true, groups: [{ name: 'g', items: [1, 2] }] },
+      'g1!g2!',
+    ],
+    ['{% for item in items %}{% endfor %}{{ item }}', { item: 'outside', items: [1] }, 'outside'],
+    ['{% if items.0 %}first{% endif %}', { items: [1] }, 'first'],
+    [
+      '{% for item in groups.0 %}{{ item }}{{ names.0 }}{{ users.1.name }} {% endfor %}',
+      { groups: [[1, 2]], names: ['a'], users: [{}, { name: 'b' }] },
+      '1ab 2ab ',
+    ],
+  ])('converts Jinja logic %s', (text, data, expected) => {
+    const { text: template, notes } = convert(text, 'jinja2')
+    expect(Handlebars.compile(template, { noEscape: true })(data)).toBe(expected)
+    expect(notes).toEqual(['Jinja2 if and for blocks were converted to Handlebars. Test the result'])
+  })
+  it.each([
+    ['{{ items.0 }} {{ items.1.name }}', '{{items.[0]}} {{items.[1].name}}', 'a b'],
+    ['{# note #}Hi{##}', '{{!-- note --}}Hi{{!----}}', 'Hi'],
+    ['{# two\nlines #}Hi', '{{!-- two\nlines --}}Hi', 'Hi'],
+  ])('converts Jinja %s', (text, template, expected) => {
+    const result = convert(text, 'jinja2')
+    expect(result).toEqual({ text: template, notes: [] })
+    expect(Handlebars.compile(template, { noEscape: true })({ items: ['a', { name: 'b' }] })).toBe(expected)
+  })
+  it.each([
+    '{% if a == 1 %}b{% endif %}',
+    '{% if True %}b{% endif %}',
+    '{% if a %}b',
+    '{% endif %}',
+    '{% if a %}b{% endfor %}',
+    '{% for key, value in items %}{% endfor %}',
+    '{% for item in items %}{{ loop.index }}{% endfor %}',
+    '{% for log in logs %}{% endfor %}',
+    '{% set a = 1 %}',
+    '{%- if a -%}b{%- endif -%}',
     '{{ a | upper }}',
-    '{# note #}',
-    '{{ items.0 }}',
+    '{{ items..0 }}',
+    '{# open',
+    '{#- note -#}',
+    '{# a --}} b #}',
   ])('flags Jinja logic %s', (text) => {
     expect(() => convert(text, 'jinja2')).toThrow(NeedsManualFix)
   })
@@ -211,14 +260,14 @@ describe('PromptLayer import', () => {
     const tables = {
       'prompts/prompt_registry': registry('logic', 'missing', 'cycle'),
       'prompts/prompt_versions': [
-        version(1, 1, '{% if a %}b{% endif %}', { template_format: 'jinja2' }),
+        version(1, 1, '{% if a == 1 %}b{% endif %}', { template_format: 'jinja2' }),
         version(2, 1, '@@@nowhere@@@'),
         version(3, 1, '@@@cycle@@@'),
       ],
     }
     await run(api, tables)
     expect(api.contents()).toEqual({
-      PromptLayer: { logic: '{% if a %}b{% endif %}', missing: '@@@nowhere@@@', cycle: '@@@cycle@@@' },
+      PromptLayer: { logic: '{% if a == 1 %}b{% endif %}', missing: '@@@nowhere@@@', cycle: '@@@cycle@@@' },
     })
     expect((await run(api, tables)).confirm).not.toHaveBeenCalled()
   })
@@ -226,12 +275,12 @@ describe('PromptLayer import', () => {
     const { output } = await run(new FakeApi(), {
       ...simple,
       'prompts/prompt_versions': [
-        version(1, 1, '{% if a %}b{% endif %}', { template_format: 'jinja2' }),
+        version(1, 1, '{% if a == 1 %}b{% endif %}', { template_format: 'jinja2' }),
         version(1, 2, 'text'),
       ],
       'prompts/prompt_labels': [{ prompt_version_id: '1-1', name: 'prod' }],
     })
-    expect(output).toContain('version 1 [prod] is not imported: it uses Jinja2 logic')
+    expect(output).toContain('version 1 [prod] is not imported: it uses the Jinja2 statement {% if a == 1 %}')
   })
   it('reports the last version that contained a dropped message', async () => {
     const api = new FakeApi()

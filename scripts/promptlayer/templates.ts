@@ -66,13 +66,109 @@ const fstring = new RegExp(
   `${snippet.source}|${/\{\{(?<doubled>[^{}\n]+)\}\}|\{\{|\}\}|\{(?<name>[^{}\n]+)\}/.source}`,
   'g',
 )
-const jinja = new RegExp(`${snippet.source}|${/\{\{\s*(?<name>[A-Za-z_][\w.]*)\s*\}\}|\{\{|\{%|\{#/.source}`, 'g')
+const jinja = new RegExp(
+  `${snippet.source}|${/\{\{\s*(?<name>[A-Za-z_][\w.]*)\s*\}\}|\{%\s*(?<statement>[^%\n]*?)\s*%\}|\{#(?<comment>[\s\S]*?)#\}|\{\{|\{%|\{#/.source}`,
+  'g',
+)
+// A Jinja2 variable path. It can hold a list index: `user.name`, `items.0.title`.
+const jinjaPath = /[A-Za-z_]\w*(?:\.\w+)*/.source
+const jinjaField = new RegExp(`^${jinjaPath}$`)
+// The Jinja2 statements that Handlebars can express: `if user.name`, `elif not admin`, `for item in order.items`.
+const condition = new RegExp(`^(?<keyword>if|elif)\\s+(?<not>not\\s+)?(?<path>${jinjaPath})$`)
+const loop = new RegExp(`^for\\s+(?<item>[A-Za-z_]\\w*)\\s+in\\s+(?<path>${jinjaPath})$`)
+// A list index in a path: `.0` in `items.0.title`. Handlebars needs it as `.[0]`.
+const listIndex = /\.(\d+)(?=\.|$)/g
+// A comment that Handlebars cannot hold as it is: `{#- trims spaces -#}`, or one with `--}}` in its text.
+const unsafeComment = /^-|-$|--\}\}/
 const helpers = new Set(['if', 'each', 'with', 'unless', 'log', 'lookup', 'else'])
 const literals = new Set(['this', 'true', 'false', 'null', 'undefined'])
-type Part = string | { variable: string }
+// Jinja2 or Handlebars reads these words as a value, not as a variable, so a block cannot use them.
+const constants = new Set([...literals, 'none', 'True', 'False', 'None'])
+/** The text between `{{` and `}}` of a Handlebars tag. */
+type Part = string | { expression: string }
 
-function convertField(name: string, token: string, { format, declared }: Block, notes: string[]): Part {
-  if (!/^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$/.test(name) && !(declared.has(name) && /^[A-Za-z_][\w-]*$/.test(name))) {
+/** A Handlebars block that is still open. `item` is the loop variable of an `each` block. */
+interface OpenBlock {
+  helper: 'if' | 'unless' | 'each'
+  item?: string
+}
+
+// Inside {{#each}} the context is the item, so a name from outside the loop needs @root.
+function resolvePath(jinjaName: string, open: OpenBlock[]) {
+  const name = jinjaName.replace(listIndex, '.[$1]')
+  const first = name.split('.')[0]
+  const loops = open.flatMap((block) => block.item ?? [])
+
+  if (loops.includes(first)) return name
+
+  if (loops.length && first === 'loop')
+    throw new NeedsManualFix('it uses the Jinja2 loop variable. Rewrite it with Handlebars')
+
+  if (loops.length) return `@root.${name}`
+
+  return helpers.has(name) ? `this.${name}` : name
+}
+
+// Turn one Jinja2 statement into the text of a Handlebars tag:
+// 1. `if` and `for` open a block. `elif` continues an open `if` block.
+// 2. `else` continues the open block. `endif` and `endfor` close it.
+// 3. Any other statement, or one with no matching open block, needs a manual fix.
+function convertStatement(statement: string, token: string, open: OpenBlock[]) {
+  const unsupported = new NeedsManualFix(`it uses the Jinja2 statement ${token}. Rewrite it with Handlebars`)
+  const top = open.at(-1)
+  const branch = condition.exec(statement)?.groups
+  const each = loop.exec(statement)?.groups
+  const path = branch?.path ?? each?.path
+
+  if (path && constants.has(path.split('.')[0])) throw unsupported
+
+  if (branch) {
+    const helper = branch.not ? 'unless' : 'if'
+    const tag = `${helper} ${resolvePath(branch.path, open)}`
+
+    if (branch.keyword === 'if') {
+      open.push({ helper })
+
+      return `#${tag}`
+    }
+
+    if (!top || top.helper === 'each') throw unsupported
+
+    return `else ${tag}`
+  }
+
+  if (each) {
+    if (helpers.has(each.item) || constants.has(each.item)) throw unsupported
+
+    const tag = `#each ${resolvePath(each.path, open)} as |${each.item}|`
+    open.push({ helper: 'each', item: each.item })
+
+    return tag
+  }
+
+  if (!top) throw unsupported
+
+  if (statement === 'else') return 'else'
+
+  if (statement !== (top.helper === 'each' ? 'endfor' : 'endif')) throw unsupported
+
+  open.pop()
+
+  return `/${top.helper}`
+}
+
+function convertField(
+  name: string,
+  token: string,
+  { format, declared }: Block,
+  notes: string[],
+  open: OpenBlock[],
+): Part {
+  if (
+    !/^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$/.test(name) &&
+    !(format === 'jinja2' && jinjaField.test(name)) &&
+    !(declared.has(name) && /^[A-Za-z_][\w-]*$/.test(name))
+  ) {
     if (format === 'jinja2')
       throw new NeedsManualFix(`it uses the Jinja2 expression ${token}. Rewrite it with Handlebars`)
     if (declared.has(name) || /^[A-Za-z_][\w.]*[[:!]\S/.test(name))
@@ -83,7 +179,7 @@ function convertField(name: string, token: string, { format, declared }: Block, 
     notes.push(`${token} stays as text, because the name is reserved in Handlebars. Rename the variable`)
     return token
   }
-  return { variable: helpers.has(name) ? `this.${name}` : name }
+  return { expression: resolvePath(name, open) }
 }
 
 // Escape after joining adjacent text, since braces can cross block and snippet boundaries.
@@ -104,7 +200,7 @@ function render(parts: Part[], notes: string[]) {
     if (typeof part === 'string') text += part
     else {
       flush(true)
-      output += `{{${part.variable}}}`
+      output += `{{${part.expression}}}`
     }
   }
   flush(false)
@@ -125,17 +221,26 @@ export class Converter {
 
   convert(blocks: Block[], notes: string[]) {
     const parts: Part[] = []
-    this.parse(blocks, notes, [], parts)
-    return render(parts, notes)
+    const open: OpenBlock[] = []
+    this.parse(blocks, notes, [], parts, open)
+
+    if (open.length) throw new NeedsManualFix('a Jinja2 block is not closed. Rewrite it with Handlebars')
+
+    const output = render(parts, notes)
+
+    if (parts.some((part) => typeof part !== 'string' && part.expression.startsWith('#')))
+      notes.push('Jinja2 if and for blocks were converted to Handlebars. Test the result')
+
+    return output
   }
 
-  private parse(blocks: Block[], notes: string[], stack: Source[], parts: Part[]) {
+  private parse(blocks: Block[], notes: string[], stack: Source[], parts: Part[], open: OpenBlock[]) {
     for (const block of blocks) {
       let position = 0
       let escaped = 0
       for (const match of block.text.matchAll(block.format === 'jinja2' ? jinja : fstring)) {
         const token = match[0]
-        const { snippet, pin, target, doubled, name } = match.groups ?? {}
+        const { snippet, pin, target, doubled, name, statement, comment } = match.groups ?? {}
         parts.push(block.text.slice(position, match.index))
         position = match.index + token.length
         if (snippet) {
@@ -154,16 +259,20 @@ export class Converter {
           const nested = messages.get('')
           if (!nested || messages.size !== 1) throw new NeedsManualFix(`snippet ${token} is a chat prompt`)
           this.used.add(source)
-          this.parse(nested, notes, [...stack, source], parts)
+          this.parse(nested, notes, [...stack, source], parts, open)
         } else if (name) {
-          parts.push(convertField(name.trim(), token, block, notes))
+          parts.push(convertField(name.trim(), token, block, notes, open))
+        } else if (statement) {
+          parts.push({ expression: convertStatement(statement, token, open) })
+        } else if (comment !== undefined && !unsafeComment.test(comment)) {
+          parts.push({ expression: `!--${comment}--` })
         } else if (block.format === 'jinja2') {
           throw new NeedsManualFix('it uses Jinja2 logic. Rewrite it with Handlebars')
         } else if (doubled) {
           // An f-string writes a literal brace as {{. Only a template with no stated format can mean a variable.
           parts.push(
             block.format !== 'f-string' && block.declared.has(doubled.trim())
-              ? convertField(doubled.trim(), token, block, notes)
+              ? convertField(doubled.trim(), token, block, notes, open)
               : token.slice(1, -1),
           )
         } else if (token === '{{') {
