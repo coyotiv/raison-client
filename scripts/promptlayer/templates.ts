@@ -78,8 +78,8 @@ const condition = new RegExp(`^(?<keyword>if|elif)\\s+(?<not>not\\s+)?(?<path>${
 const loop = new RegExp(`^for\\s+(?<item>[A-Za-z_]\\w*)\\s+in\\s+(?<path>${jinjaPath})$`)
 // A list index in a path: `.0` in `items.0.title`. Handlebars needs it as `.[0]`.
 const listIndex = /\.(\d+)(?=\.|$)/g
-// A comment that Handlebars cannot hold as it is: `{#- trims spaces -#}`, or one with `--}}` in its text.
-const unsafeComment = /^-|-$|--\}\}/
+// A comment that Handlebars cannot hold as it is: `{#- trims spaces -#}`, or one with `--}}` or `--~}}` in its text.
+const unsafeComment = /^-|-$|--~?\}\}/
 const helpers = new Set(['if', 'each', 'with', 'unless', 'log', 'lookup', 'else'])
 const literals = new Set(['this', 'true', 'false', 'null', 'undefined'])
 // Jinja2 or Handlebars reads these words as a value, not as a variable, so a block cannot use them.

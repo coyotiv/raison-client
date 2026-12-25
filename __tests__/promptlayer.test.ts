@@ -197,6 +197,7 @@ describe('PromptLayer templates', () => {
     '{# open',
     '{#- note -#}',
     '{# a --}} b #}',
+    '{# a --~}} b #}',
   ])('flags Jinja logic %s', (text) => {
     expect(() => convert(text, 'jinja2')).toThrow(NeedsManualFix)
   })
