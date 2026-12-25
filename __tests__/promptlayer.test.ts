@@ -204,7 +204,7 @@ describe('PromptLayer templates', () => {
 })
 
 describe('PromptLayer import', () => {
-  it('imports folders, repeated chat roles, labels and deduplicated version history', async () => {
+  it('imports folders, repeated chat roles, labels, archived versions and deduplicated version history', async () => {
     const api = new FakeApi()
     const { code } = await run(api, {
       'prompts/folders': [{ id: 7, location: 'support/bots' }],
@@ -212,6 +212,7 @@ describe('PromptLayer import', () => {
         { id: 1, prompt_name: 'router', folder_id: 7 },
         { id: 2, prompt_name: 'greeting' },
         { id: 3, prompt_name: 'old', deleted: true },
+        { id: 4, prompt_name: 'shelved' },
       ],
       'prompts/prompt_versions': [
         chat(1, 2, ['system', 'Be kind'], ['user', '{question}'], ['user', 'Now']),
@@ -219,6 +220,7 @@ describe('PromptLayer import', () => {
         { ...version(2, 1, 'Hello'), archived: true },
         { ...version(2, 2, 'Hello {name}'), commit_message: 'Add\nname' },
         version(3, 1, 'Gone'),
+        { ...version(4, 1, 'Shelved'), archived: true },
       ],
       'prompts/prompt_labels': [{ prompt_version_id: '1-2', name: 'prod' }],
     })
@@ -232,7 +234,13 @@ describe('PromptLayer import', () => {
         ],
         'router (user 2)': [['PromptLayer v2 [prod]', 'Now']],
       },
-      PromptLayer: { greeting: [['PromptLayer v2: Add name', 'Hello {{name}}']] },
+      PromptLayer: {
+        greeting: [
+          ['PromptLayer v1', 'Hello'],
+          ['PromptLayer v2: Add name', 'Hello {{name}}'],
+        ],
+        shelved: [['PromptLayer v1', 'Shelved']],
+      },
     })
   })
   it('inlines latest, version-pinned, label-pinned and standalone snippets', async () => {

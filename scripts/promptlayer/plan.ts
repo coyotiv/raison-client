@@ -36,10 +36,9 @@ export function buildVersionName(version: Publication) {
 }
 
 function buildPrompts(source: Source, converter: Converter, notes: string[]) {
-  const active = source.versions.filter((v) => !v.archived)
-  const history = active.map((row, i) => {
+  const history = source.versions.map((row, i) => {
     if (!Number.isSafeInteger(row.number) || row.number < 0) throw new TypeError('invalid version number')
-    return { row, messages: readMessages(row.template, i === active.length - 1 ? notes : []) }
+    return { row, messages: readMessages(row.template, i === source.versions.length - 1 ? notes : []) }
   })
   const latest = history.at(-1)
   const prompts: Prompt[] = []
@@ -85,7 +84,7 @@ function buildPrompts(source: Source, converter: Converter, notes: string[]) {
 
 function validate(item: Item, source: Source, taken: Set<string>) {
   if (!source.name) return 'it has no name'
-  if (!source.versions.some((v) => !v.archived)) return 'it has no active version'
+  if (!source.versions.length) return 'it has no version'
   if (!item.prompts.length) return 'its latest version has no text'
   if (item.agent.length > 100 || item.prompts.some((p) => p.name.length > 100))
     return 'the folder or prompt name is longer than 100 characters'
