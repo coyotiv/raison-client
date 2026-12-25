@@ -14,6 +14,7 @@ export interface Prompt {
   draftId?: string
   name: string
   versions: Publication[]
+  /** The original text of the last version, when it does not convert. */
   draft?: string
 }
 
@@ -35,6 +36,9 @@ export function buildVersionName(version: Publication) {
   return `PromptLayer v${version.number}${formatLabels(version)}${message}`.slice(0, 100).trim()
 }
 
+// 1. Read the messages of every version.
+// 2. Make one prompt for each message that any version has.
+// 3. Publish the versions that convert. Save the last text as a draft when it does not convert.
 function buildPrompts(source: Source, converter: Converter, notes: string[]) {
   const history = source.versions.map((row, i) => {
     if (!Number.isSafeInteger(row.number) || row.number < 0) throw new TypeError('invalid version number')
@@ -42,50 +46,50 @@ function buildPrompts(source: Source, converter: Converter, notes: string[]) {
   })
   const latest = history.at(-1)
   const prompts: Prompt[] = []
-  if (!latest) return prompts
-  const buildPromptName = (role: string) => (role ? `${source.name} (${role})` : source.name)
-  const dropped = new Map<string, Version>()
-  for (const { row, messages } of history) {
-    for (const role of messages.keys()) if (!latest.messages.has(role)) dropped.set(role, row)
-  }
-  for (const [role, row] of dropped) {
-    notes.push(
-      `${buildPromptName(role)} is not imported: the latest version does not have it. Version ${row.number}${formatLabels(row)} was the last with it`,
-    )
-  }
+  const roles = new Set(history.flatMap((entry) => [...entry.messages.keys()]))
 
-  for (const [role, blocks] of latest.messages) {
-    if (!blocks.some((b) => b.text.trim())) continue
-    const name = buildPromptName(role)
+  for (const role of roles) {
+    const name = role ? `${source.name} (${role})` : source.name
+    const entries = history.filter((entry) => entry.messages.get(role)?.some((b) => b.text.trim()))
+    const last = entries.at(-1)
     const versions: Publication[] = []
-    for (const entry of history) {
+    let draft: string | undefined
+
+    for (const entry of entries) {
       const { row, messages } = entry
-      const message = messages.get(role)
-      if (!message) continue
+      const blocks = messages.get(role) ?? []
+
       try {
-        const content = converter.convert(message, entry === latest ? notes : [])
+        const content = converter.convert(blocks, entry === last ? notes : [])
         if (!content.trim()) continue
         const previous = versions.at(-1)
         if (previous?.content === content) previous.labels.push(...row.labels)
         else versions.push({ number: row.number, content, labels: [...row.labels], message: row.message })
       } catch (error) {
         if (!(error instanceof NeedsManualFix)) throw error
-        if (entry === latest) {
+
+        if (entry === last) {
           notes.push(`${name} is saved as a draft with its original text: ${error.message}`)
-          prompts.push({ name, versions: [], draft: blocks.map((b) => b.text).join('') })
-          versions.length = 0
+          draft = blocks.map((b) => b.text).join('')
         } else notes.push(`version ${row.number}${formatLabels(row)} is not imported: ${error.message}`)
       }
     }
-    if (versions.length) prompts.push({ name, versions })
+
+    if (!versions.length && !draft) continue
+    if (last && last !== latest)
+      notes.push(
+        `the latest version does not have ${name}. Version ${last.row.number}${formatLabels(last.row)} was the last with it`,
+      )
+    prompts.push({ name, versions, draft })
   }
+
   return prompts
 }
 
 function validate(item: Item, source: Source, taken: Set<string>) {
   if (!source.name) return 'it has no name'
   if (!source.versions.length) return 'it has no version'
-  if (!item.prompts.length) return 'its latest version has no text'
+  if (!item.prompts.length) return 'it has no text'
   if (item.agent.length > 100 || item.prompts.some((p) => p.name.length > 100))
     return 'the folder or prompt name is longer than 100 characters'
   if (

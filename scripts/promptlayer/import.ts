@@ -16,18 +16,24 @@ interface Options {
 }
 
 // For each prompt that Raison already has:
-// 1. Skip a draft. It is written once, then the user fixes and publishes it.
+// 1. Skip a prompt that is only a draft. It is written once, then the user fixes and publishes it.
 // 2. Continue from the draft of a run that stopped before the first publish.
-// 3. Keep only the versions that are newer than the last imported one.
+// 3. Skip a prompt whose fixed draft the user published.
+// 4. Keep only the versions that are newer than the last imported one.
+// 5. Drop the draft when the prompt already has one.
 // A prompt that the import did not create stops the whole item.
 async function matchExisting(api: ManagementApi, item: Item, agent: Agent) {
   for (const prompt of item.prompts) {
     const found = agent.prompts.find((p) => p.name === prompt.name)
     if (!found) continue
     prompt.id = found.id
-    if (prompt.draft) continue
 
     if (!found.latestVersion) {
+      if (!prompt.versions.length) {
+        prompt.draft = undefined
+        continue
+      }
+
       const drafts = await api.fetchDrafts(found.id)
       prompt.draftId = drafts.find((draft) => draft.content === prompt.versions[0].content)?.id
       if (prompt.draftId) continue
@@ -37,12 +43,19 @@ async function matchExisting(api: ManagementApi, item: Item, agent: Agent) {
 
     const imported = /^PromptLayer v(\d+)\b/.exec((await api.fetchLatestName(found.id)) ?? '')
 
+    if (!imported && prompt.draft) {
+      prompt.versions = []
+      prompt.draft = undefined
+      continue
+    }
+
     if (!imported) {
       item.problem = `"${prompt.name}" already exists in Raison. It was not changed`
       return
     }
 
     prompt.versions = prompt.versions.filter((v) => v.number > Number(imported[1]))
+    if (prompt.draft && (await api.fetchDrafts(found.id)).length) prompt.draft = undefined
   }
 }
 
@@ -69,8 +82,11 @@ function preview(items: Item[], environment: string | undefined, log: (text: str
   for (const agent of new Set(ready.map((item) => item.agent))) {
     log(`\nAgent: ${agent}`)
     for (const item of ready.filter((item) => item.agent === agent)) {
-      for (const prompt of item.prompts)
-        log(`  ${prompt.name}: ${prompt.draft ? 'draft' : `${prompt.versions.length} version(s)`}`)
+      for (const prompt of item.prompts) {
+        const versions = prompt.versions.length ? `${prompt.versions.length} version(s)` : ''
+        const draft = prompt.draft ? 'draft' : ''
+        log(`  ${prompt.name}: ${[versions, draft].filter(Boolean).join(' and ')}`)
+      }
       for (const note of item.notes) log(`    note: ${note}`)
     }
   }
@@ -95,17 +111,22 @@ function preview(items: Item[], environment: string | undefined, log: (text: str
 async function writePrompt(api: ManagementApi, agentId: string, prompt: Prompt) {
   let id = prompt.id
   let draftId = prompt.draftId
+
   if (!id) {
-    const created = await api.createPrompt(agentId, prompt.name, prompt.draft ?? prompt.versions[0].content)
-    if (prompt.draft) return
+    const created = await api.createPrompt(agentId, prompt.name, prompt.versions[0]?.content ?? prompt.draft ?? '')
+    // A new prompt with no version already holds the draft.
+    if (!prompt.versions.length) return
     id = created.id
     draftId = created.draftId
   }
+
   for (const [index, version] of prompt.versions.entries()) {
     // The draft already holds the text of the first version.
     const input = index === 0 && draftId ? { draftId } : { content: version.content }
     await api.publish(id, buildVersionName(version), input)
   }
+
+  if (prompt.draft) await api.saveDraft(id, prompt.draft)
 }
 
 function isCount(value: unknown) {
@@ -155,7 +176,7 @@ export async function runImport(connect: () => Promise<ManagementApi>, options: 
   for (const item of items) {
     const agent = byName.get(item.agent)
     if (agent && !item.problem) await matchExisting(api, item, agent)
-    item.prompts = item.prompts.filter((p) => p.versions.length || (p.draft && !p.id))
+    item.prompts = item.prompts.filter((p) => p.versions.length || p.draft)
   }
   applyLimits(items, plan, agents)
   const ready = preview(items, environments[0].name, log)

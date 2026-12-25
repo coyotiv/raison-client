@@ -58,6 +58,9 @@ class FakeApi implements ManagementApi {
     this.drafts.delete(id)
     prompt.latestVersion = versions.push([versionName, content])
   }
+  async saveDraft(id: string, content: string) {
+    this.drafts.set(id, content)
+  }
   contents() {
     return Object.fromEntries(
       this.records.map((a) => [
@@ -291,7 +294,7 @@ describe('PromptLayer import', () => {
     })
     expect(output).toContain('version 1 [prod] is not imported: it uses the Jinja2 statement {% if a == 1 %}')
   })
-  it('reports the last version that contained a dropped message', async () => {
+  it('imports a message that the latest version does not have', async () => {
     const api = new FakeApi()
     const { output } = await run(api, {
       ...simple,
@@ -302,8 +305,41 @@ describe('PromptLayer import', () => {
       ],
       'prompts/prompt_labels': [{ prompt_version_id: '1-2', name: 'prod' }],
     })
-    expect(output).toContain('a (user) is not imported: the latest version does not have it. Version 2 [prod] was')
-    expect(api.records[0].prompts.map((p) => p.name)).toEqual(['a (system)'])
+    expect(output).toContain('the latest version does not have a (user). Version 2 [prod] was the last with it')
+    expect(api.contents()).toEqual({
+      PromptLayer: {
+        'a (system)': [
+          ['PromptLayer v1 [prod]', 's'],
+          ['PromptLayer v3', 's 3'],
+        ],
+        'a (user)': [
+          ['PromptLayer v1', 'u'],
+          ['PromptLayer v2 [prod]', 'u 2'],
+        ],
+      },
+    })
+  })
+  it('imports the older versions before the draft of the latest one, and adds the draft once', async () => {
+    const api = new FakeApi()
+    const tables = {
+      ...simple,
+      'prompts/prompt_versions': [version(1, 1, 'Hello'), version(1, 2, '@@@nowhere@@@')],
+    }
+    vi.spyOn(api, 'saveDraft').mockRejectedValueOnce(new Error('connection lost'))
+    await expect(run(api, tables)).rejects.toThrow('connection lost')
+    await run(api, tables)
+    expect(api.versions.get('p0')).toEqual([['PromptLayer v1', 'Hello']])
+    expect(api.drafts.get('p0')).toBe('@@@nowhere@@@')
+    expect((await run(api, tables)).confirm).not.toHaveBeenCalled()
+  })
+  it('imports the older versions when the latest version has no text', async () => {
+    const api = new FakeApi()
+    const { output } = await run(api, {
+      ...simple,
+      'prompts/prompt_versions': [version(1, 1, 'Hello'), version(1, 2, ' ')],
+    })
+    expect(output).toContain('the latest version does not have a. Version 1 was the last with it')
+    expect(api.contents()).toEqual({ PromptLayer: { a: [['PromptLayer v1', 'Hello']] } })
   })
   it('counts agents outside this project and skips whole chats that do not fit', async () => {
     const api = new FakeApi()

@@ -25,6 +25,7 @@ export interface ManagementApi {
   createAgent(name: string): Promise<string>
   createPrompt(agentId: string, name: string, content: string): Promise<{ id: string; draftId: string }>
   publish(id: string, versionName: string, input: { draftId: string } | { content: string }): Promise<void>
+  saveDraft(id: string, content: string): Promise<void>
 }
 
 export const DEFAULT_API_URL = 'https://api.raison.ist'
@@ -79,6 +80,9 @@ export function createManagementApi(key: string, baseUrl = DEFAULT_API_URL): Man
     createPrompt: (agentId, name, content) => request('/prompts', { agentId, name, content }),
     publish: async (id, versionName, input) => {
       await request(`/prompts/${id}/publish`, { ...input, versionName })
+    },
+    saveDraft: async (id, content) => {
+      await request(`/prompts/${id}/drafts`, { content })
     },
   }
 }
