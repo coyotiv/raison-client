@@ -267,9 +267,9 @@ describe('PromptLayer import', () => {
     expect(api.records[0].prompts.map((p) => p.name)).toEqual(['pair (system)', 'pair (user)', 'single'])
     expect(output).toContain('no room for 2 PromptLayer prompt(s):\n  too big\n  second/elsewhere\n')
   })
-  it('treats null limits as unlimited', async () => {
+  it('treats a limit of 0 as unlimited', async () => {
     const api = new FakeApi()
-    api.plan = { ...free, agentLimit: null, promptLimitPerAgent: null }
+    api.plan = { ...free, agentLimit: 0, promptLimitPerAgent: 0 }
     const names = Array.from({ length: 30 }, (_, i) => `p${i}`)
     await run(api, {
       'prompts/prompt_registry': registry(...names),

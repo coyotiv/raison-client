@@ -55,7 +55,7 @@ function applyLimits(items: Item[], plan: Plan, agents: Agent[]) {
     const newAgent = !counts.has(item.agent)
     const total = (counts.get(item.agent) ?? 0) + added
     // Reserve every message of this prompt together or skip it entirely.
-    if ((newAgent && agentCount >= (plan.agentLimit ?? Infinity)) || total > (plan.promptLimitPerAgent ?? Infinity)) {
+    if ((newAgent && agentCount >= (plan.agentLimit || Infinity)) || total > (plan.promptLimitPerAgent || Infinity)) {
       item.overLimit = true
       continue
     }
@@ -141,17 +141,13 @@ export async function runImport(connect: () => Promise<ManagementApi>, options: 
 
   const api = await connect()
   const { name, plan, environments, key } = await api.fetchProject()
-  if (
-    !plan ||
-    !isCount(plan.agentCount) ||
-    ![plan.agentLimit, plan.promptLimitPerAgent].every((n) => n === null || isCount(n))
-  ) {
+  if (!plan || ![plan.agentCount, plan.agentLimit, plan.promptLimitPerAgent].every(isCount)) {
     throw new Error('This Raison server does not report plan limits. Update it first.')
   }
   if (!environments.length) throw new Error('This Raison project has no environments. Add one first.')
   log(`Project: ${name}`)
   log(
-    `Plan: ${plan.name} (agents: ${plan.agentCount} used, ${plan.agentLimit ?? 'unlimited'} allowed; prompts per agent: ${plan.promptLimitPerAgent ?? 'unlimited'} allowed)`,
+    `Plan: ${plan.name} (agents: ${plan.agentCount} used, ${plan.agentLimit || 'unlimited'} allowed; prompts per agent: ${plan.promptLimitPerAgent || 'unlimited'} allowed)`,
   )
 
   const agents = await api.fetchAgents()

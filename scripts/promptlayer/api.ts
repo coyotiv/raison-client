@@ -1,10 +1,11 @@
 import { setTimeout as wait } from 'node:timers/promises'
 
+/** A limit of 0 means unlimited. */
 export interface Plan {
   name: string
   agentCount: number
-  agentLimit: number | null
-  promptLimitPerAgent: number | null
+  agentLimit: number
+  promptLimitPerAgent: number
 }
 
 export interface Agent {
