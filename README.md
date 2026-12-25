@@ -144,6 +144,22 @@ Hello {{userName}}!
 {{/each}}
 ```
 
+## Import prompts from PromptLayer
+
+[Download the standalone importer](https://github.com/coyotiv/raison-client/releases/download/promptlayer-importer/promptlayer.cjs) or use the first command below. Run it with Node.js 22 or later in the folder containing your PromptLayer account ZIP.
+
+```bash
+curl -fL https://github.com/coyotiv/raison-client/releases/download/promptlayer-importer/promptlayer.cjs -o promptlayer.cjs
+node promptlayer.cjs promptlayer-export.zip --dry-run
+node promptlayer.cjs promptlayer-export.zip
+```
+
+The dry run previews prompts, drafts and conversion warnings offline. If asked, choose the same workspace on both runs, or pass `--workspace ID_OR_NAME`.
+
+For the live import, create a new project in Raison. Paste a **Read and write** management key from its **API Keys** page when prompted. Input is hidden. You can also set `RAISON_MANAGEMENT_KEY`.
+
+Review the project and plan limits before typing `y`. The importer publishes every version, oldest first. Each version goes to Development, the first environment of a new project. Press Enter to cancel. Folders become agents and each chat message becomes its own prompt. Datasets, request logs and model settings stay out of the import.
+
 ## License
 
 MIT

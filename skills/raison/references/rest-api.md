@@ -20,7 +20,7 @@ Base URL: `https://api.raison.ist/v1/manage`
 
 | Method | Path | Body | Returns |
 | --- | --- | --- | --- |
-| GET | `/project` | | Project, environments, the key's name and scopes |
+| GET | `/project` | | Project, environments, the key's name and scopes, and `plan`: `{name, agentLimit, agentCount, promptLimitPerAgent}`. The agent numbers cover the whole organization. A limit of `0` means unlimited |
 | GET | `/prompts?include=content` | | Agents with prompts, latest version, version per environment. `include=content` adds each prompt's latest text and attributes |
 | GET | `/prompts/:id?version=N` | | Content and attributes of the latest or given version, deployments, drafts |
 | GET | `/prompts/:id/versions` | | Versions newest first, with `createdAt` and environments |

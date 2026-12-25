@@ -23,8 +23,9 @@
     "lint": "biome lint .",
     "format": "biome format --write .",
     "check": "biome check .",
-    "typecheck": "tsc --noEmit",
-    "prepublishOnly": "npm run build"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p scripts/tsconfig.json",
+    "prepublishOnly": "npm run build",
+    "build:importer": "tsup --config scripts/tsup.config.ts"
   },
   "keywords": [
     "raison",
@@ -49,6 +50,7 @@
   "devDependencies": {
     "@biomejs/biome": "^2.3.13",
     "@types/node": "^20.10.0",
+    "fflate": "^0.8.4",
     "tsup": "^8.0.0",
     "typescript": "^5.3.0",
     "vitest": "^1.0.0"
