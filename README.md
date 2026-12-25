@@ -156,7 +156,7 @@ node promptlayer.cjs promptlayer-export.zip
 
 The dry run previews prompts, drafts and conversion warnings offline. If asked, choose the same workspace on both runs, or pass `--workspace ID_OR_NAME`.
 
-For the live import, paste a **Read and write** management key from your project's **API Keys** page when prompted. Input is hidden. You can also set `RAISON_MANAGEMENT_KEY`. For self-hosted Raison, set `RAISON_API_URL` to your API URL.
+For the live import, paste a **Read and write** management key from your project's **API Keys** page when prompted. Input is hidden. You can also set `RAISON_MANAGEMENT_KEY`.
 
 Review the project, plan limits and destination before typing `y`. **Every imported version deploys to the project's first environment**, oldest first. Press Enter to cancel. Folders become agents and each chat message becomes its own prompt. Datasets, request logs and model settings stay out of the import.
 
