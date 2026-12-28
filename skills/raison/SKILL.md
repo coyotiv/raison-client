@@ -43,7 +43,8 @@ Tools marked **HARMFUL** in the table below can change production.
 | --- | --- |
 | `list_projects` | See projects and their environments |
 | `list_prompts(projectId, includeContent?)` | See agents, prompts, the latest version, and which version is live in each environment. `includeContent` adds every prompt's text |
-| `get_prompt(promptId, version?)` | Read the text and attributes of the latest or a given version, where it is live, any drafts, and the allowed attributes (`attributeSettings`) |
+| `get_prompt(promptId, version?)` | Read the text and attributes of the latest or a given version, where it is live, any drafts (without their text), and the allowed attributes (`attributeSettings`) |
+| `get_draft(promptId, draftId)` | Read a draft's text, attributes and `revision` |
 | `list_versions(promptId)` | See all versions, newest first, with dates and environments |
 | `create_prompt(agentId, name, content)` | Make a new prompt. It starts as a draft. Nothing is published |
 | `save_draft(promptId, content?, attributes?, fromVersion?, draftId?, baseRevision?, name?)` | Make a new draft, or update a draft with its `baseRevision` |
@@ -96,9 +97,10 @@ To change a draft's settings, use `save_draft({ promptId, draftId, attributes, b
 
 ### Edit or publish a draft
 
-1. `get_prompt` gives each draft's `id` and `revision`.
-2. Update it: `save_draft({ promptId, draftId: id, content, baseRevision: revision })`.
-3. Publish it: `publish_prompt({ promptId, draftId })`.
+1. `get_prompt(promptId)` lists the drafts. Each draft's `id` is its `draftId`.
+2. `get_draft({ promptId, draftId })` to read its text and `revision`.
+3. Update it: `save_draft({ promptId, draftId, content, baseRevision: revision })`.
+4. Publish it: `publish_prompt({ promptId, draftId })`.
 
 ### Create a prompt
 

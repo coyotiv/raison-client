@@ -1,6 +1,6 @@
 {
   "name": "raison",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Manage your Raison agent prompts from Claude Code: read, edit, publish, deploy and roll back.",
   "author": {
     "name": "Coyotiv",
